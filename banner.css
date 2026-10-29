@@ -1,4 +1,3 @@
-/* Auto Dark Mode -- in-page banner */
 #auto-dark-mode-banner {
   position: fixed;
   bottom: calc(24px + env(safe-area-inset-bottom, 0px));
@@ -98,8 +97,6 @@
   -webkit-tap-highlight-color: transparent;
 }
 
-/* Hover states only on devices with a real hover-capable pointer.
-   On touch, :hover sticks after a tap, so gate these. */
 @media (hover: hover) {
   .adm-btn-yes:hover { background: #818cf8; }
   .adm-btn-once:hover { background: rgba(255, 255, 255, 0.14); }
@@ -107,9 +104,6 @@
   .adm-banner-close:hover { color: #e2e8f0; }
 }
 
-/* Phone / narrow-viewport layout.
-   Pin edge-to-edge above the Android gesture bar, stack buttons so they
-   are all reachable with a thumb, and give each tap target ~44px height. */
 @media (max-width: 600px), (pointer: coarse) {
   #auto-dark-mode-banner {
     left: calc(12px + env(safe-area-inset-left, 0px));

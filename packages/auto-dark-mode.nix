@@ -13,20 +13,18 @@ stdenvNoCC.mkDerivation {
   inherit (manifest) version;
   pname = "auto-dark-mode";
 
-  src = lib.cleanSourceWith {
-    src = ../.;
-    filter =
-      path: type:
-      let
-        base = baseNameOf path;
-      in
-      type == "directory"
-      || base == "manifest.json"
-      || lib.hasSuffix ".js" base
-      || lib.hasSuffix ".css" base
-      || lib.hasSuffix ".html" base
-      || lib.hasSuffix ".svg" base
-      || lib.hasSuffix ".png" base;
+  src = lib.fileset.toSource {
+    root = ../.;
+    fileset = lib.fileset.unions [
+      ../manifest.json
+      ../background.js
+      ../content.js
+      ../brightness-worker.js
+      ../popup.js
+      ../popup.html
+      ../banner.css
+      ../icons
+    ];
   };
 
   nativeBuildInputs = [
@@ -48,12 +46,15 @@ stdenvNoCC.mkDerivation {
   installPhase = ''
     runHook preInstall
 
-    mkdir -p $out
-    zip -X -r $out/auto-dark-mode-${manifest.version}.xpi . \
+    dir="$out/share/mozilla/extensions/{ec8030f7-c20a-464f-9b0e-13a3a9e97384}"
+    mkdir -p "$dir"
+    zip -X -r "$dir/${extensionId}.xpi" . \
       -x '*.nix' 'flake.lock' 'packages/*' 'result' 'result-*'
 
     runHook postInstall
   '';
+
+  passthru.addonId = extensionId;
 
   meta = with lib; {
     inherit (manifest) description;

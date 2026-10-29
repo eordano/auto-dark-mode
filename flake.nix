@@ -41,7 +41,7 @@
           pkgs = pkgsFor system;
         in
         {
-          auto-dark-mode = pkgs.auto-dark-mode;
+          inherit (pkgs) auto-dark-mode;
           default = pkgs.auto-dark-mode;
         }
       );
@@ -58,7 +58,7 @@
               pkgs.web-ext
               pkgs.zip
               pkgs.jq
-              pkgs.nodejs
+              pkgs.nodejs_26
             ];
 
             shellHook = ''
