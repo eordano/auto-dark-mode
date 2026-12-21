@@ -1,3 +1,5 @@
+globalThis.browser ??= globalThis.chrome;
+
 document.addEventListener("DOMContentLoaded", async () => {
   const globalToggle = document.getElementById("globalToggle");
   const currentDomainEl = document.getElementById("currentDomain");
@@ -160,7 +162,7 @@ document.addEventListener("DOMContentLoaded", async () => {
   async function sendToActiveTab(msg) {
     try {
       const tabs = await browser.tabs.query({ active: true, currentWindow: true });
-      if (tabs[0]) browser.tabs.sendMessage(tabs[0].id, msg);
+      if (tabs[0]) await browser.tabs.sendMessage(tabs[0].id, msg);
     } catch (e) { /* ignore */ }
   }
 });

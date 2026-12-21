@@ -1,5 +1,5 @@
 {
-  description = "Auto Dark Mode -- a Firefox-for-Android WebExtension that detects bright pages.";
+  description = "Auto Dark Mode -- a WebExtension (Firefox and Chromium) that detects bright pages.";
 
   inputs = {
     nixpkgs.url = "github:NixOS/nixpkgs/nixos-unstable";
@@ -23,26 +23,28 @@
         );
       forAllSystems = f: genAttrs allSystems f;
 
-      pkgsFor =
-        system:
-        import nixpkgs {
-          inherit system;
-          overlays = [ self.overlays.default ];
-        };
+      pkgsFor = system: nixpkgs.legacyPackages.${system};
     in
     {
       overlays.default = final: _prev: {
         auto-dark-mode = final.callPackage ./packages/auto-dark-mode.nix { };
+        auto-dark-mode-chromium = final.callPackage ./packages/auto-dark-mode.nix {
+          target = "chromium";
+        };
       };
 
       packages = forAllSystems (
         system:
         let
           pkgs = pkgsFor system;
+          auto-dark-mode = pkgs.callPackage ./packages/auto-dark-mode.nix { };
+          auto-dark-mode-chromium = pkgs.callPackage ./packages/auto-dark-mode.nix {
+            target = "chromium";
+          };
         in
         {
-          inherit (pkgs) auto-dark-mode;
-          default = pkgs.auto-dark-mode;
+          inherit auto-dark-mode auto-dark-mode-chromium;
+          default = auto-dark-mode;
         }
       );
 
@@ -65,6 +67,8 @@
               cat <<'EOF'
               ─── auto-dark-mode devShell ────────────────────────────
               build .xpi          : nix build .#auto-dark-mode
+              build for Chromium  : nix build .#auto-dark-mode-chromium
+                                    (unpacked dir + .zip under result/share/chromium/extensions)
               lint extension      : web-ext lint
               run on desktop FF   : web-ext run
               run on Android FF   : web-ext run --target firefox-android \

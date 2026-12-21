@@ -1,10 +1,14 @@
+globalThis.browser ??= globalThis.chrome;
+
 (() => {
   "use strict";
 
   const DARK_STYLE_ID = "auto-dark-mode-filter";
-  const BANNER_ID = "auto-dark-mode-banner";
 
   const DARK_CSS = `
+    :where(html) {
+      background-color: #fff;
+    }
     html {
       filter: invert(1) hue-rotate(180deg) !important;
     }
@@ -16,6 +20,173 @@
   `;
 
   const domain = location.hostname;
+
+  // The banner lives in a closed shadow root: the page can neither read its
+  // buttons nor dispatch events at them, and only trusted clicks count. A
+  // page that could drive the banner could record a preference the user never
+  // chose (the shape of uBlock Origin's 2026 element-picker UXSS, where a site
+  // drove privileged extension UI). Its stylesheet is inlined rather than
+  // loaded from the extension, because a web-accessible resource would hand
+  // every page the extension's internal UUID.
+  const BANNER_CSS = `
+:host {
+  position: fixed;
+  bottom: calc(24px + env(safe-area-inset-bottom, 0px));
+  right: calc(24px + env(safe-area-inset-right, 0px));
+  z-index: 2147483647;
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
+  font-size: 14px;
+  line-height: 1.4;
+  animation: adm-slide-in 0.35s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+@keyframes adm-slide-in {
+  from {
+    opacity: 0;
+    transform: translateY(16px) scale(0.96);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+.adm-banner-inner {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+  background: #1a1a2e;
+  color: #e2e8f0;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  border-radius: 14px;
+  padding: 14px 18px;
+  box-shadow:
+    0 8px 32px rgba(0, 0, 0, 0.45),
+    0 0 0 1px rgba(255, 255, 255, 0.04);
+  max-width: 480px;
+}
+
+.adm-banner-icon {
+  font-size: 20px;
+  flex-shrink: 0;
+}
+
+.adm-banner-text {
+  flex: 1 1 200px;
+  color: #cbd5e1;
+}
+
+.adm-banner-buttons {
+  display: flex;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.adm-btn {
+  all: unset;
+  cursor: pointer;
+  padding: 7px 14px;
+  border-radius: 8px;
+  font-size: 13px;
+  font-weight: 500;
+  font-family: inherit;
+  white-space: nowrap;
+  transition: background 0.15s, transform 0.1s;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.adm-btn:active {
+  transform: scale(0.96);
+}
+
+.adm-btn-yes {
+  background: #6366f1;
+  color: #fff;
+}
+
+.adm-btn-once {
+  background: rgba(255, 255, 255, 0.08);
+  color: #c7d2fe;
+}
+
+.adm-btn-no {
+  background: transparent;
+  color: #94a3b8;
+}
+
+.adm-banner-close {
+  all: unset;
+  cursor: pointer;
+  font-size: 16px;
+  color: #64748b;
+  padding: 4px;
+  border-radius: 6px;
+  line-height: 1;
+  flex-shrink: 0;
+  transition: color 0.15s;
+  -webkit-tap-highlight-color: transparent;
+}
+
+@media (hover: hover) {
+  .adm-btn-yes:hover { background: #818cf8; }
+  .adm-btn-once:hover { background: rgba(255, 255, 255, 0.14); }
+  .adm-btn-no:hover { color: #e2e8f0; }
+  .adm-banner-close:hover { color: #e2e8f0; }
+}
+
+@media (max-width: 600px), (pointer: coarse) {
+  :host {
+    left: calc(12px + env(safe-area-inset-left, 0px));
+    right: calc(12px + env(safe-area-inset-right, 0px));
+    bottom: calc(12px + env(safe-area-inset-bottom, 0px));
+  }
+  .adm-banner-inner {
+    max-width: none;
+    padding: 14px 16px;
+    gap: 10px;
+  }
+  .adm-banner-text {
+    flex: 1 1 100%;
+    font-size: 15px;
+  }
+  .adm-banner-buttons {
+    flex: 1 1 100%;
+    gap: 8px;
+  }
+  .adm-btn {
+    flex: 1;
+    text-align: center;
+    padding: 12px 14px;
+    font-size: 14px;
+    min-height: 44px;
+    box-sizing: border-box;
+  }
+  .adm-banner-close {
+    padding: 10px 12px;
+    font-size: 20px;
+    min-width: 44px;
+    min-height: 44px;
+    text-align: center;
+  }
+}
+  `;
+
+  // Properties a page could use to hide the banner under a lure: set on the
+  // host with !important so page stylesheets cannot override them.
+  const HOST_STYLE = {
+    position: "fixed",
+    "z-index": "2147483647",
+    display: "block",
+    visibility: "visible",
+    opacity: "1",
+    "pointer-events": "auto",
+    filter: "none",
+    transform: "none",
+    "clip-path": "none"
+  };
+
+  let bannerHost = null;
 
   // Hosts where we will NOT show the auto-prompt banner. Users who want dark
   // mode on these can still enable it manually from the popup -- we just don't
@@ -66,25 +237,32 @@
   }
 
   function dismissBanner() {
-    const el = document.getElementById(BANNER_ID);
-    if (el) el.remove();
+    if (bannerHost) bannerHost.remove();
+    bannerHost = null;
   }
 
   // DOM-based fallback brightness estimator.
-  // Used when captureTab + worker path isn't available (e.g. privileged pages,
+  // Used when the capture path isn't available (e.g. privileged pages,
   // extension pages, or if the browser refuses the capture). It samples
   // getComputedStyle background colors, which misses images/gradients but
   // works everywhere a content script runs.
   function measureBrightnessDOM() {
     const samples = [];
 
-    // Sample body / html background
+    // Sample body / html background. A page that sets neither paints on the
+    // browser's default white canvas, so a fully transparent root counts as
+    // white rather than as the rgba(0, 0, 0, 0) the computed style reports.
+    let rootPainted = false;
     for (const el of [document.body, document.documentElement]) {
       if (!el) continue;
       const bg = getComputedStyle(el).backgroundColor;
       const rgb = parseRGB(bg);
-      if (rgb) samples.push(rgb);
+      if (rgb && rgb.a > 0.1) {
+        samples.push(rgb);
+        rootPainted = true;
+      }
     }
+    if (!rootPainted) samples.push({ r: 255, g: 255, b: 255, a: 1 });
 
     // Sample a grid of elements across the viewport
     const step = 120;
@@ -120,56 +298,75 @@
     };
   }
 
+  function element(tag, className, text) {
+    const el = document.createElement(tag);
+    if (className) el.className = className;
+    if (text) el.textContent = text;
+    return el;
+  }
+
+  function choose(action) {
+    if (action === "yes") {
+      // Remember for this domain
+      browser.runtime.sendMessage({ type: "setDomainPref", pref: "dark" });
+      applyDarkMode();
+    } else if (action === "once") {
+      // Apply now but don't remember
+      applyDarkMode();
+    } else if (action === "no") {
+      // Remember "don't ask" for this domain
+      browser.runtime.sendMessage({ type: "setDomainPref", pref: "light" });
+    }
+    // "dismiss": will ask again next visit
+    dismissBanner();
+  }
+
   function showBanner() {
-    if (document.getElementById(BANNER_ID)) return;
+    if (bannerHost) return;
 
-    const banner = document.createElement("div");
-    banner.id = BANNER_ID;
-    banner.innerHTML = `
-      <div class="adm-banner-inner">
-        <span class="adm-banner-icon">🌙</span>
-        <span class="adm-banner-text">This page looks pretty bright -- want dark mode?</span>
-        <div class="adm-banner-buttons">
-          <button class="adm-btn adm-btn-yes" data-action="yes">Yes, darken it</button>
-          <button class="adm-btn adm-btn-once" data-action="once">Just this once</button>
-          <button class="adm-btn adm-btn-no" data-action="no">No thanks</button>
-        </div>
-        <button class="adm-banner-close" data-action="dismiss" title="Dismiss">✕</button>
-      </div>
-    `;
+    const host = document.createElement("div");
+    for (const [prop, value] of Object.entries(HOST_STYLE)) {
+      host.style.setProperty(prop, value, "important");
+    }
+    const shadow = host.attachShadow({ mode: "closed" });
+    const style = document.createElement("style");
+    style.textContent = BANNER_CSS;
 
-    banner.addEventListener("click", (e) => {
-      const action = e.target.dataset.action;
-      if (!action) return;
+    const inner = element("div", "adm-banner-inner");
+    const buttons = element("div", "adm-banner-buttons");
+    const button = (className, label, action, title) => {
+      const b = element("button", className, label);
+      b.type = "button";
+      if (title) b.title = title;
+      b.addEventListener("click", (e) => {
+        if (!e.isTrusted) return;
+        choose(action);
+      });
+      return b;
+    };
+    buttons.append(
+      button("adm-btn adm-btn-yes", "Yes, darken it", "yes"),
+      button("adm-btn adm-btn-once", "Just this once", "once"),
+      button("adm-btn adm-btn-no", "No thanks", "no")
+    );
+    inner.append(
+      element("span", "adm-banner-icon", "🌙"),
+      element("span", "adm-banner-text", "This page looks pretty bright -- want dark mode?"),
+      buttons,
+      button("adm-banner-close", "✕", "dismiss", "Dismiss")
+    );
+    shadow.append(style, inner);
 
-      if (action === "yes") {
-        // Remember for this domain
-        browser.runtime.sendMessage({ type: "setDomainPref", domain, pref: "dark" });
-        applyDarkMode();
-        dismissBanner();
-      } else if (action === "once") {
-        // Apply now but don't remember
-        applyDarkMode();
-        dismissBanner();
-      } else if (action === "no") {
-        // Remember "don't ask" for this domain
-        browser.runtime.sendMessage({ type: "setDomainPref", domain, pref: "light" });
-        dismissBanner();
-      } else if (action === "dismiss") {
-        // Just dismiss, will ask again next visit
-        dismissBanner();
-      }
-    });
-
-    document.documentElement.appendChild(banner);
+    bannerHost = host;
+    document.documentElement.appendChild(host);
 
     // Auto-dismiss after 12 seconds if no interaction
     setTimeout(() => dismissBanner(), 12000);
   }
 
-  // Ask the background to capture the tab and compute luminance in a Worker.
+  // Ask the background to capture the tab and compute its luminance.
   // Returns a number in 0..255, or null if the capture path isn't available.
-  async function measureBrightnessViaWorker() {
+  async function measureBrightnessViaCapture() {
     try {
       const resp = await browser.runtime.sendMessage({ type: "measureBrightness" });
       if (resp && typeof resp.brightness === "number") return resp.brightness;
@@ -177,11 +374,11 @@
     return null;
   }
 
-  // Prefer the off-main-thread path (captureTab + OffscreenCanvas in a Worker);
+  // Prefer the capture path (a real screenshot, measured in the background);
   // fall back to DOM sampling on privileged pages where capture is refused.
   async function measureBrightness() {
-    const viaWorker = await measureBrightnessViaWorker();
-    if (viaWorker !== null) return viaWorker;
+    const viaCapture = await measureBrightnessViaCapture();
+    if (viaCapture !== null) return viaCapture;
     return measureBrightnessDOM();
   }
 
@@ -196,7 +393,7 @@
     if (isSensitiveHost(domain)) return;
 
     // Check domain preference
-    const { pref } = await browser.runtime.sendMessage({ type: "getDomainPref", domain });
+    const { pref } = await browser.runtime.sendMessage({ type: "getDomainPref" });
 
     if (pref === "dark") {
       applyDarkMode();
